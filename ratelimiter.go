@@ -34,15 +34,7 @@ func (rl *RateLimiter) refill() {
 }
 
 func (rl *RateLimiter) Allow() bool {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	rl.refill()
-	if rl.tokens >= 1.0 {
-		rl.tokens -= 1.0
-		return true
-	}
-	return false
+	return rl.AllowN(1)
 }
 
 func (rl *RateLimiter) Wait(ctx context.Context) error {
@@ -51,13 +43,11 @@ func (rl *RateLimiter) Wait(ctx context.Context) error {
 			return err
 		}
 
-		rl.mu.Lock()
-		rl.refill()
-		if rl.tokens >= 1.0 {
-			rl.tokens -= 1.0
-			rl.mu.Unlock()
+		if rl.Allow() {
 			return nil
 		}
+
+		rl.mu.Lock()
 		waitDuration := time.Duration((1.0 - rl.tokens) / rl.refillRate * float64(time.Second))
 		rl.mu.Unlock()
 
@@ -69,4 +59,39 @@ func (rl *RateLimiter) Wait(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+func (rl *RateLimiter) SetLimit(limit int, window time.Duration) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	rl.refill()
+
+	rl.refillRate = float64(limit) / window.Seconds()
+	rl.maxTokens = float64(limit)
+
+	if rl.tokens > rl.maxTokens {
+		rl.tokens = rl.maxTokens
+	}
+
+}
+
+func (rl *RateLimiter) AllowN(n int) bool {
+
+	need := float64(n)
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	if need > rl.maxTokens {
+		return false
+	}
+
+	rl.refill()
+
+	if rl.tokens >= need {
+		rl.tokens -= need
+		return true
+	}
+
+	return false
+
 }

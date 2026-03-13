@@ -190,3 +190,36 @@ func TestWait_Concurrent(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkAllow_Singular(b *testing.B) {
+	rl := New(b.N, time.Second)
+
+	b.ResetTimer()
+
+	for range b.N {
+		rl.Allow()
+	}
+
+}
+
+func BenchmarkAllow_Concurrent(b *testing.B) {
+	rl := New(b.N*100, time.Second)
+	b.ResetTimer()
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+
+	for range 100 { // spawn exactly 100 goroutines, once
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for range b.N { // each goroutine runs the full b.N iterations
+				rl.Allow()
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+}
